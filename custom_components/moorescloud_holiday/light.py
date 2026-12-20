@@ -35,15 +35,43 @@ EFFECT_GRADIENT_WARM = "Gradient Warm"
 EFFECT_GRADIENT_COOL = "Gradient Cool"
 EFFECT_RAINBOW = "Rainbow"
 EFFECT_CANDLE = "Candle"
+EFFECT_SNOWFALL = "Snowfall"
+EFFECT_SHIMMER = "Shimmer"
+EFFECT_BLINKY = "Blinky"
+EFFECT_CHASE = "Chase"
+EFFECT_COMET = "Comet"
 
-EFFECTS = [EFFECT_RAINBOW, EFFECT_CANDLE, EFFECT_GRADIENT_WARM, EFFECT_GRADIENT_COOL]
+EFFECTS = [
+    EFFECT_RAINBOW,
+    EFFECT_CANDLE,
+    EFFECT_SNOWFALL,
+    EFFECT_SHIMMER,
+    EFFECT_BLINKY,
+    EFFECT_CHASE,
+    EFFECT_COMET,
+    EFFECT_GRADIENT_WARM,
+    EFFECT_GRADIENT_COOL,
+]
 
 CANDLE_FPS = 10
+SNOWFALL_FPS = 20
+SHIMMER_FPS = 20
+BLINKY_FPS = 5
+CHASE_FPS = 10   # ~100ms interval matches original default of 500ms but snappier
+COMET_FPS = 20
 
 
 def _scale_rgb(r: int, g: int, b: int, brightness: int) -> tuple[int, int, int]:
     f = brightness / 255.0
     return round(r * f), round(g * f), round(b * f)
+
+
+def _scale_colour(colour: tuple[int, int, int], factor: float) -> tuple[int, int, int]:
+    return (
+        round(colour[0] * factor),
+        round(colour[1] * factor),
+        round(colour[2] * factor),
+    )
 
 
 def _rgb_to_hex(r: int, g: int, b: int) -> str:
@@ -83,6 +111,33 @@ def _candle_frame(base: list[tuple[int, int, int]]) -> list[tuple[int, int, int]
         )
         for r, g, _ in base
     ]
+
+
+def _build_chase_frame(b: int = 200) -> list[tuple[int, int, int]]:
+    """Build the initial chase frame — red/green/blue/white/white repeating."""
+    pattern: list[tuple[int, int, int]] = [
+        (b, 0, 0), (0, b, 0), (0, 0, b), (b, b, b), (b, b, b),
+    ]
+    frame = []
+    for i in range(NUM_GLOBES):
+        frame.append(pattern[i % len(pattern)])
+    return frame
+
+
+def _build_comet_frame(
+    fill: tuple[int, int, int]
+) -> list[tuple[int, int, int]]:
+    """Build the initial comet frame — fill colour + bright head with fading tail.
+
+    Runner pattern (appended at end, shifted along each tick):
+      [fill * 47] + [full, 40%, 15%]
+    """
+    head = fill
+    mid = _scale_colour(fill, 0.4)
+    tail = _scale_colour(fill, 0.15)
+    runner = [head, mid, tail]
+    frame = [fill] * (NUM_GLOBES - len(runner)) + runner
+    return frame
 
 
 async def async_setup_entry(
@@ -154,6 +209,10 @@ class HolidayLightEntity(LightEntity):
                 _LOGGER.warning("Failed to stop firmware rainbow: %s", exc)
             self._rainbow_running = False
 
+    # ------------------------------------------------------------------
+    # Animation coroutines
+    # ------------------------------------------------------------------
+
     async def _animate_candle(self) -> None:
         interval = 1.0 / CANDLE_FPS
         base = _candle_base()
@@ -162,6 +221,113 @@ class HolidayLightEntity(LightEntity):
                 self._api.send_udp_frame(_candle_frame(base))
                 if random.random() < 0.1:
                     base = _candle_base()
+                await asyncio.sleep(interval)
+        except asyncio.CancelledError:
+            pass
+
+    async def _animate_snowfall(self, bg: tuple[int, int, int]) -> None:
+        """White flakes travel along the strip against a twinkling background."""
+        interval = 1.0 / SNOWFALL_FPS
+        globes: list[list[int]] = [[bg[0], bg[1], bg[2]] for _ in range(NUM_GLOBES)]
+        flakes: list[list[float]] = []
+        time_to_next = random.uniform(0.1, 4.0)
+        elapsed = 0.0
+        try:
+            while True:
+                elapsed += interval
+                if elapsed >= time_to_next:
+                    flakes.append([0.0, 0x2f])
+                    elapsed = 0.0
+                    time_to_next = random.uniform(0.1, 4.0)
+
+                for i in range(NUM_GLOBES):
+                    e = random.uniform(-0.075, 0.075)
+                    for ch in range(3):
+                        v = globes[i][ch] / 255.0
+                        v = max(0.0, min(1.0, v + e))
+                        globes[i][ch] = round(v * 255)
+
+                frame = [tuple(g) for g in globes]
+                active: list[list[float]] = []
+                for flake in flakes:
+                    pos = int(flake[0])
+                    if pos < NUM_GLOBES:
+                        frame[pos] = (0x2f, 0x2f, 0x2f)
+                        flake[0] += 1
+                        active.append(flake)
+                flakes = active
+
+                self._api.send_udp_frame(list(frame))
+                await asyncio.sleep(interval)
+        except asyncio.CancelledError:
+            pass
+
+    async def _animate_shimmer(self, base: tuple[int, int, int]) -> None:
+        """Subtly perturb each globe's brightness each frame."""
+        interval = 1.0 / SHIMMER_FPS
+        twinklevals = [0.0] * NUM_GLOBES
+        globes: list[list[int]] = [[base[0], base[1], base[2]] for _ in range(NUM_GLOBES)]
+        try:
+            while True:
+                for i in range(NUM_GLOBES):
+                    e = random.uniform(-0.075, 0.075)
+                    m = twinklevals[i] + e
+                    m = max(-0.5, min(0.5, m))
+                    twinklevals[i] = m
+                    globes[i] = [
+                        int(max(0, min(255, base[ch] + m * 255)))
+                        for ch in range(3)
+                    ]
+                self._api.send_udp_frame([tuple(g) for g in globes])
+                await asyncio.sleep(interval)
+        except asyncio.CancelledError:
+            pass
+
+    async def _animate_blinky(self) -> None:
+        """Random dim colours on every globe each frame."""
+        interval = 1.0 / BLINKY_FPS
+        try:
+            while True:
+                frame = []
+                for _ in range(NUM_GLOBES):
+                    r = random.randint(0, 63)
+                    g = random.randint(0, 63)
+                    b = random.randint(0, 63)
+                    zero = random.randint(0, 2)
+                    if zero == 0:
+                        r = 0
+                    elif zero == 1:
+                        g = 0
+                    else:
+                        b = 0
+                    frame.append((r, g, b))
+                self._api.send_udp_frame(frame)
+                await asyncio.sleep(interval)
+        except asyncio.CancelledError:
+            pass
+
+    async def _animate_chase(self) -> None:
+        """Red/green/blue/white pattern rotates along the strip."""
+        interval = 1.0 / CHASE_FPS
+        frame = _build_chase_frame()
+        try:
+            while True:
+                self._api.send_udp_frame(frame)
+                # Rotate: shift first element to the end
+                frame = frame[1:] + [frame[0]]
+                await asyncio.sleep(interval)
+        except asyncio.CancelledError:
+            pass
+
+    async def _animate_comet(self, fill: tuple[int, int, int]) -> None:
+        """Current colour fills the strip; a bright head with fading tail travels along."""
+        interval = 1.0 / COMET_FPS
+        frame = _build_comet_frame(fill)
+        try:
+            while True:
+                self._api.send_udp_frame(frame)
+                # Rotate: shift first element to the end
+                frame = frame[1:] + [frame[0]]
                 await asyncio.sleep(interval)
         except asyncio.CancelledError:
             pass
@@ -218,7 +384,6 @@ class HolidayLightEntity(LightEntity):
     # ------------------------------------------------------------------
 
     async def _apply_state(self) -> None:
-        # Stop whatever was previously running
         self._stop_animation()
         await self._stop_rainbow_firmware()
 
@@ -232,6 +397,16 @@ class HolidayLightEntity(LightEntity):
             self._rainbow_running = True
         elif effect == EFFECT_CANDLE:
             self._start_animation(self._animate_candle())
+        elif effect == EFFECT_SNOWFALL:
+            self._start_animation(self._animate_snowfall((sr, sg, sb)))
+        elif effect == EFFECT_SHIMMER:
+            self._start_animation(self._animate_shimmer((sr, sg, sb)))
+        elif effect == EFFECT_BLINKY:
+            self._start_animation(self._animate_blinky())
+        elif effect == EFFECT_CHASE:
+            self._start_animation(self._animate_chase())
+        elif effect == EFFECT_COMET:
+            self._start_animation(self._animate_comet((sr, sg, sb)))
         elif effect == EFFECT_GRADIENT_WARM:
             await self._api.set_lights(_gradient_colours((200, 60, 0), (255, 220, 80)))
         elif effect == EFFECT_GRADIENT_COOL:

@@ -20,6 +20,8 @@ SSH_USERNAME = "holiday"
 SSH_PASSWORD = "holiday"
 SSH_PORT = 22
 REBOOT_COMMAND = "sudo reboot"
+# Newer asyncssh versions refuse this old host key type unless it is allowed here
+SSH_HOST_KEY_ALGS = "+ssh-rsa"
 
 
 async def async_setup_entry(
@@ -61,6 +63,7 @@ class HolidayRebootButton(ButtonEntity):
                 username=SSH_USERNAME,
                 password=SSH_PASSWORD,
                 known_hosts=None,       # Holiday has no known_hosts entry
+                server_host_key_algs=SSH_HOST_KEY_ALGS,
                 connect_timeout=10,
             ) as conn:
                 connected = True
