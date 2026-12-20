@@ -14,7 +14,7 @@ from .holiday_api import HolidayAPI, HolidayAPIError
 _LOGGER = logging.getLogger(__name__)
 
 DOMAIN = "moorescloud_holiday"
-PLATFORMS = [Platform.LIGHT, Platform.SWITCH]
+PLATFORMS = [Platform.LIGHT, Platform.SWITCH, Platform.BUTTON]
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:

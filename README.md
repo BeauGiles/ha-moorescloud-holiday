@@ -14,6 +14,7 @@ A custom integration that lets Home Assistant control the [MooresCloud Holiday](
 | Effects | Gradient Warm, Gradient Cool, Rainbow, Candle |
 | `set_pattern` service | Set each of the 50 globes to a different colour |
 | Developer Mode switch | Toggle the Holiday's SSH/developer mode |
+| Reboot button | Restart the Holiday over SSH |
 
 ---
 
@@ -84,6 +85,9 @@ Available effects: `Gradient Warm`, `Gradient Cool`, `Rainbow`, `Candle`
 
 The integration also exposes a **Developer Mode** switch for the device. This
 controls the Holiday's SSH/developer mode and should normally remain off.
+
+The **Reboot** button restarts the Holiday over SSH, so turn on Developer Mode first.
+If Home Assistant can't connect or log in, the reason is in its log.
 
 ### set_pattern service
 

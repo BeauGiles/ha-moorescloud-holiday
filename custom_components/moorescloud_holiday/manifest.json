@@ -7,6 +7,6 @@
   "documentation": "https://github.com/moorescloud/iotas",
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/BeauGiles/ha-moorescloud-holiday/issues",
-  "requirements": [],
+  "requirements": ["asyncssh==2.14.2"],
   "version": "1.0.0"
 }
