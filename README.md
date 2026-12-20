@@ -11,7 +11,7 @@ A custom integration that lets Home Assistant control the [MooresCloud Holiday](
 | On / Off | All globes on or off |
 | RGB colour | Applied to all 50 globes simultaneously |
 | Brightness | Scales the chosen colour |
-| Effects | Gradient Warm, Gradient Cool, Rainbow, Candle |
+| Effects | Rainbow, Candle, Snowfall, Shimmer, Blinky, Chase, Comet, Gradient Warm, Gradient Cool |
 | `set_pattern` service | Set each of the 50 globes to a different colour |
 | Developer Mode switch | Toggle the Holiday's SSH/developer mode |
 | Reboot button | Restart the Holiday over SSH |
@@ -81,7 +81,21 @@ data:
   effect: Rainbow
 ```
 
-Available effects: `Gradient Warm`, `Gradient Cool`, `Rainbow`, `Candle`
+Available effects:
+
+| Effect | What it does | Uses your colour |
+|---|---|---|
+| `Rainbow` | The Holiday's built-in rainbow | No |
+| `Candle` | Warm flicker | No |
+| `Snowfall` | Pale flakes travel along a twinkling background | Yes |
+| `Shimmer` | Each globe's brightness drifts gently | Yes |
+| `Blinky` | Random dim colours on every globe | No |
+| `Chase` | Red, green, blue and white move along the string | No |
+| `Comet` | A fading gap travels along your colour | Yes |
+| `Gradient Warm` | Still orange to yellow gradient | No |
+| `Gradient Cool` | Still blue to cyan gradient | No |
+
+Effects that use your colour also follow the brightness setting.
 
 The integration also exposes a **Developer Mode** switch for the device. This
 controls the Holiday's SSH/developer mode and should normally remain off.
