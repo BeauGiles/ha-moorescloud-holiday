@@ -22,7 +22,17 @@ Control a [MooresCloud Holiday](https://github.com/moorescloud/holideck), the st
 
 ## Installation
 
-### HACS (recommended)
+### Marketplace (recommended)
+
+The [Marketplace](https://www.home-assistant.io/integrations/marketplace/) is part of Home Assistant 2026.11 and later. It replaced HACS.
+
+1. Go to **Settings → Marketplace** and select **Add from link**
+2. Enter `https://github.com/BeauGiles/ha-moorescloud-holiday` and select **Add**. If you're asked to connect GitHub, do that first
+3. Open **MooresCloud Holiday** in the list and select **Install**
+
+### HACS
+
+For Home Assistant 2025.10 to 2026.10:
 
 1. Open HACS → ⋮ → *Custom repositories*
 2. Add `https://github.com/BeauGiles/ha-moorescloud-holiday` with the type **Integration**
@@ -192,7 +202,8 @@ Don't use **Perform update** on the Holiday's web page. It upgrades the whole Li
 
 1. Go to **Settings → Devices & services → MooresCloud Holiday**
 2. Open the ⋮ menu and select **Delete**
-3. Remove it from HACS, or delete the `moorescloud_holiday` folder, then restart Home Assistant
+3. Uninstall it from the Marketplace or HACS, or delete the `moorescloud_holiday` folder if you installed it manually
+4. Restart Home Assistant
 
 ## Licence
 
