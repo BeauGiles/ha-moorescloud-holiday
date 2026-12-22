@@ -18,15 +18,18 @@ EFFECT_RAINBOW = "Rainbow"
 BLACK: RGB = (0, 0, 0)
 FLAKE: RGB = (47, 47, 47)
 
+# The least light to give, so that a dimmed colour doesn't lose its smaller channels
+MIN_LIGHT = 0.02
+
 
 @dataclass(frozen=True, slots=True)
 class Animation:
     """An animated effect."""
 
     fps: int
-    # Given the light's colour, already scaled to its brightness
+    # Given the light's colour. The frames are scaled to its brightness afterwards.
     frames: Callable[[RGB], Iterator[Frame]]
-    # Effects with their own colours are scaled to the brightness afterwards
+    # Whether it shows the light's colour, rather than its own colours
     uses_colour: bool = False
 
 
@@ -35,10 +38,14 @@ def _clamp(value: float) -> int:
 
 
 def scale(frame: Frame, brightness: int) -> Frame:
-    """Scale a frame to a brightness from 0 to 255."""
+    """Scale a frame to a brightness from 0 to 255, as perceived by the eye.
+
+    The globes give light in proportion to the value they are sent, but half the light
+    looks much brighter than half. Squaring the brightness makes its steps look even.
+    """
     if brightness >= 255:
         return frame
-    factor = brightness / 255
+    factor = MIN_LIGHT + (1 - MIN_LIGHT) * (brightness / 255) ** 2
     return [
         (round(red * factor), round(green * factor), round(blue * factor))
         for red, green, blue in frame
@@ -52,7 +59,29 @@ def solid(colour: RGB) -> Frame:
 
 def blend(begin: Frame, end: Frame, amount: float) -> Frame:
     """Return the frame part way between two others, from 0 to 1."""
-    return [_mix(first, last, amount) for first, last in zip(begin, end, strict=True)]
+    return [_fade(first, last, amount) for first, last in zip(begin, end, strict=True)]
+
+
+def _fade(begin: RGB, end: RGB, amount: float) -> RGB:
+    """Fade the brightness evenly to the eye, while mixing the colours.
+
+    Doing both at once per channel would make a fade between two bright colours dip
+    in the middle.
+    """
+    first, last = max(begin), max(end)
+    level = (first**0.5 * (1 - amount) + last**0.5 * amount) ** 2
+    # Black has no colour, so fade to and from it in the other colour
+    first_colour = [value / first for value in begin] if first else None
+    last_colour = [value / last for value in end] if last else None
+    if first_colour is None and last_colour is None:
+        return BLACK
+    red, green, blue = (
+        _clamp(level * (one * (1 - amount) + other * amount))
+        for one, other in zip(
+            first_colour or last_colour, last_colour or first_colour, strict=True
+        )
+    )
+    return red, green, blue
 
 
 def _mix(begin: RGB, end: RGB, amount: float) -> RGB:

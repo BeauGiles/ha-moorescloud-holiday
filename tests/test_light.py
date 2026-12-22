@@ -8,7 +8,13 @@ import pytest
 import voluptuous as vol
 
 from custom_components.moorescloud_holiday.const import DOMAIN
-from custom_components.moorescloud_holiday.effects import ANIMATIONS, STILLS
+from custom_components.moorescloud_holiday.effects import (
+    ANIMATIONS,
+    STILLS,
+    blend,
+    scale,
+    solid,
+)
 from custom_components.moorescloud_holiday.teams import TEAMS
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
@@ -43,7 +49,7 @@ async def assert_no_more_frames(holiday) -> None:
 async def test_colour(hass: HomeAssistant, holiday, setup) -> None:
     """Test a colour with a brightness, and turning off."""
     await call(hass, "turn_on", rgb_color=[255, 100, 0], brightness=128)
-    assert holiday.lights == ["#803200"] * 50
+    assert holiday.lights == ["#441b00"] * 50
     assert hass.states.get(LIGHT).attributes["effect"] == "off"
     await call(hass, "turn_off")
     assert holiday.lights == ["#000000"] * 50
@@ -92,6 +98,32 @@ def test_effects_scale() -> None:
                 assert all(0 <= channel <= 255 for globe in frame for channel in globe)
 
 
+def test_dimming() -> None:
+    """Test that dimming is gradual, never goes dark and keeps the colour."""
+    levels = [scale([(255, 100, 0)], brightness)[0] for brightness in range(1, 256)]
+    assert levels == sorted(levels)
+    assert levels[-1] == (255, 100, 0)
+    assert all(red > green > blue == 0 for red, green, blue in levels)
+
+
+def test_fade_colours() -> None:
+    """Test that fades end where they should, and don't dip between colours."""
+    red, green, black = solid((255, 0, 0)), solid((0, 255, 0)), solid((0, 0, 0))
+    for begin, end in ((red, green), (black, red), (red, black), (black, black)):
+        assert blend(begin, end, 0) == begin
+        assert blend(begin, end, 1) == end
+    assert blend(red, green, 0.5)[0] == (127, 127, 0)
+    assert blend(red, black, 0.5)[0] == (64, 0, 0)
+
+
+@pytest.mark.parametrize("effect", list(ANIMATIONS))
+async def test_dimmed_animation(hass: HomeAssistant, holiday, setup, effect) -> None:
+    """Test that no effect is brighter than the light's brightness allows."""
+    await call(hass, "turn_on", effect=effect, brightness=51)
+    await wait_for(lambda: len(holiday.frames) >= 4)
+    assert max(max(frame[10:]) for frame in holiday.frames) <= 15
+
+
 async def test_pattern(hass: HomeAssistant, holiday, setup) -> None:
     """Test a pattern, and that changing the brightness keeps it."""
     await call(hass, "turn_on", brightness=10)
@@ -99,10 +131,10 @@ async def test_pattern(hass: HomeAssistant, holiday, setup) -> None:
     assert holiday.lights == ["#ff0000", "#00ff00"] + ["#000000"] * 48
     assert hass.states.get(LIGHT).attributes["brightness"] == 255
     await call(hass, "turn_on", brightness=51)
-    assert holiday.lights[:3] == ["#330000", "#003300", "#000000"]
+    assert holiday.lights[:3] == ["#0f0000", "#000f00", "#000000"]
     await call(hass, "turn_off")
     await call(hass, "turn_on")
-    assert holiday.lights[:3] == ["#330000", "#003300", "#000000"]
+    assert holiday.lights[:3] == ["#0f0000", "#000f00", "#000000"]
 
 
 @pytest.mark.parametrize("lights", [[], ["red"], ["#ff00"], [1], ["#ffffff"] * 51])
@@ -180,7 +212,7 @@ async def test_restore_pattern(hass: HomeAssistant, holiday, setup) -> None:
     await call(hass, "set_pattern", DOMAIN, lights=["#ff0000"])
     await hass.config_entries.async_reload(setup.entry_id)
     await call(hass, "turn_on", brightness=51)
-    assert holiday.lights[:2] == ["#330000", "#000000"]
+    assert holiday.lights[:2] == ["#0f0000", "#000000"]
 
 
 async def choose_team(hass: HomeAssistant, option: str) -> None:
@@ -202,11 +234,11 @@ async def test_team(hass: HomeAssistant, holiday, setup) -> None:
 
     # Dimming and turning off keep the team
     await call(hass, "turn_on", brightness=51)
-    assert holiday.lights[0] == "#332900"
+    assert holiday.lights[0] == "#0f0c00"
     await call(hass, "turn_off")
     await hass.config_entries.async_reload(setup.entry_id)
     await call(hass, "turn_on")
-    assert holiday.lights[0] == "#332900"
+    assert holiday.lights[0] == "#0f0c00"
 
     await call(hass, "turn_on", brightness=255)
     await choose_team(hass, "none")

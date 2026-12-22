@@ -208,7 +208,6 @@ class HolidayPlayer:
     async def _async_animate(self, state: LightState) -> None:
         """Send an animation until cancelled."""
         animation = ANIMATIONS[state.effect]
-        colour = scale([state.colour], state.brightness)[0]
         while True:
             try:
                 stream = await self._api.open_stream()
@@ -217,9 +216,8 @@ class HolidayPlayer:
                 await asyncio.sleep(STREAM_RETRY_SECONDS)
                 continue
             try:
-                for frame in animation.frames(colour):
-                    if not animation.uses_colour:
-                        frame = scale(frame, state.brightness)
+                for colours in animation.frames(state.colour):
+                    frame = scale(colours, state.brightness)
                     stream.send(frame)
                     self._frame = frame
                     await asyncio.sleep(100 / (animation.fps * self.state.speed))

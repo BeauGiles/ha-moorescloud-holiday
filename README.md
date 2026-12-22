@@ -99,6 +99,7 @@ data:
 | `Gradient Cool` | Still blue to cyan gradient | No |
 
 - Every effect except `Rainbow` follows the brightness setting.
+- Brightness and transitions follow what your eyes see, so 50% looks about half as bright as 100%. Before 1.2.0, the same percentage was brighter. You may want to raise the brightness in your existing automations and scenes.
 - Choosing a colour ends an effect that doesn't use it. To end any effect, choose the effect `off`.
 - **Effect speed** changes the animated effects from 25% to 200% of their normal speed. It doesn't affect `Rainbow`, which runs on the Holiday itself.
 - Transitions apply to colours, patterns, gradients and turning off, but not to animated effects.
