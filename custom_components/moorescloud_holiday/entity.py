@@ -29,8 +29,11 @@ class HolidayEntity(CoordinatorEntity[HolidayCoordinator]):
 
         host = entry.data[CONF_HOST]
         port = entry.data.get(CONF_PORT, DEFAULT_PORT)
+        # Only known once Home Assistant has seen the Holiday's DHCP request
+        mac = entry.data.get(CONF_MAC)
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, entry.entry_id)},
+            connections={(CONNECTION_NETWORK_MAC, mac)} if mac else set(),
             # Entries from before the first release have a name chosen during setup
             name=entry.data.get(CONF_NAME) or entry.title,
             manufacturer="MooresCloud",
@@ -38,9 +41,6 @@ class HolidayEntity(CoordinatorEntity[HolidayCoordinator]):
             sw_version=coordinator.data.info.version,
             configuration_url=f"http://{host}:{port}/",
         )
-        # Only known once Home Assistant has seen the Holiday's DHCP request
-        if mac := entry.data.get(CONF_MAC):
-            self._attr_device_info["connections"] = {(CONNECTION_NETWORK_MAC, mac)}
 
     async def _async_send(self, request: Awaitable[None]) -> None:
         """Send a request, and tell the user if it fails."""
