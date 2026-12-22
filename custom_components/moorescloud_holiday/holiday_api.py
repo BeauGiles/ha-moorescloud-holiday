@@ -1,7 +1,16 @@
-"""Client for the MooresCloud Holiday IoTAS REST API + UDP Secret API."""
+"""Client for the MooresCloud Holiday.
+
+Two interfaces are used:
+
+* The IoTAS REST API (HTTP) for anything that should be confirmed by the device.
+* The Secret API (UDP) for animation frames. It is fast, but never acknowledged.
+"""
+
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Sequence
+from dataclasses import dataclass
 import logging
 import socket
 from typing import Any
@@ -10,134 +19,153 @@ import aiohttp
 
 _LOGGER = logging.getLogger(__name__)
 
-SETLIGHTS_PATH = "/iotas/0.1/device/moorescloud.holiday/localhost/setlights"
-GRADIENT_PATH = "/iotas/0.1/device/moorescloud.holiday/localhost/gradient"
-RAINBOW_PATH = "/iotas/0.1/device/moorescloud.holiday/localhost/rainbow"
 NUM_GLOBES = 50
-DEFAULT_PORT = 80
 UDP_PORT = 9988
 TIMEOUT = aiohttp.ClientTimeout(total=10)
 
-_UDP_HEADER = b"\x00" * 10
+DEVICE_PATH = "/iotas/0.1/device/moorescloud.holiday/localhost/"
+
+# The Secret API ignores the header, but rejects packets that are not 160 bytes
+_UDP_HEADER = bytes(10)
+
+type RGB = tuple[int, int, int]
+type Frame = list[RGB]
 
 
 class HolidayAPIError(Exception):
-    """Raised when communication with the Holiday device fails."""
+    """The Holiday could not be reached, or did not accept a request."""
+
+
+@dataclass(frozen=True, slots=True)
+class HolidayInfo:
+    """Details of a Holiday."""
+
+    # The hostname, which the web interface shows as the device name
+    name: str
+    version: str | None
+
+    @property
+    def unique_id(self) -> str:
+        """Return an ID for the Holiday.
+
+        The API has no serial number or MAC address. The hostname is "holiday-" and
+        part of the MAC address, unless it was changed in the web interface.
+        """
+        return self.name.lower()
+
+
+class HolidayStream(asyncio.DatagramProtocol):
+    """An open UDP connection to the Secret API."""
+
+    def __init__(self) -> None:
+        """Initialise the stream."""
+        self._transport: asyncio.DatagramTransport | None = None
+        self._error_logged = False
+
+    def connection_made(self, transport: asyncio.DatagramTransport) -> None:
+        """Store the transport."""
+        self._transport = transport
+
+    def error_received(self, exc: Exception) -> None:
+        """Log the first delivery error. The coordinator tracks availability."""
+        if not self._error_logged:
+            self._error_logged = True
+            _LOGGER.debug("Error sending UDP frame: %s", exc)
+
+    def send(self, frame: Sequence[RGB]) -> None:
+        """Send one frame of 50 colours."""
+        if len(frame) != NUM_GLOBES:
+            raise ValueError(f"Expected {NUM_GLOBES} colours, got {len(frame)}")
+        if self._transport is not None and not self._transport.is_closing():
+            self._transport.sendto(
+                _UDP_HEADER + bytes(channel for colour in frame for channel in colour)
+            )
+
+    def close(self) -> None:
+        """Close the connection."""
+        if self._transport is not None:
+            self._transport.close()
 
 
 class HolidayAPI:
-    """Async HTTP + UDP client for the MooresCloud Holiday."""
+    """Async client for one Holiday."""
 
-    def __init__(self, host: str, port: int = DEFAULT_PORT) -> None:
+    def __init__(self, session: aiohttp.ClientSession, host: str, port: int) -> None:
+        """Initialise the client."""
+        self._session = session
         self._host = host
-        self._port = port
         self._base = f"http://{host}:{port}"
-        self._session: aiohttp.ClientSession | None = None
-        self._udp_sock: socket.socket | None = None
 
-    async def _get_session(self) -> aiohttp.ClientSession:
-        if self._session is None or self._session.closed:
-            self._session = aiohttp.ClientSession(timeout=TIMEOUT)
-        return self._session
-
-    def _get_udp_sock(self) -> socket.socket:
-        if self._udp_sock is None:
-            self._udp_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        return self._udp_sock
-
-    async def close(self) -> None:
-        if self._session and not self._session.closed:
-            await self._session.close()
-        if self._udp_sock:
-            self._udp_sock.close()
-            self._udp_sock = None
-
-    async def _put(self, path: str, payload: dict[str, Any]) -> bool:
-        session = await self._get_session()
+    async def _request(
+        self, method: str, path: str, payload: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
         url = self._base + path
         try:
-            async with session.put(url, json=payload) as resp:
+            async with self._session.request(
+                method, url, json=payload, timeout=TIMEOUT
+            ) as resp:
                 if resp.status != 200:
                     raise HolidayAPIError(f"HTTP {resp.status} from {url}")
+                # The firmware does not send a JSON content type
                 data = await resp.json(content_type=None)
-                return bool(data.get("value", data.get("success", False)))
+        except TimeoutError as exc:
+            raise HolidayAPIError(f"Timeout from {url}") from exc
         except aiohttp.ClientError as exc:
             raise HolidayAPIError(f"Connection error to {url}: {exc}") from exc
+        except ValueError as exc:
+            raise HolidayAPIError(f"Invalid response from {url}") from exc
 
-    def send_udp_frame(self, colours: list[tuple[int, int, int]]) -> None:
-        """Send a single frame of 50 RGB tuples over UDP. Non-blocking."""
-        if len(colours) != NUM_GLOBES:
-            raise ValueError(f"Expected {NUM_GLOBES} colours, got {len(colours)}")
-        rgb_bytes = bytearray()
-        for r, g, b in colours:
-            rgb_bytes += bytes([r, g, b])
-        packet = _UDP_HEADER + bytes(rgb_bytes)
-        try:
-            self._get_udp_sock().sendto(packet, (self._host, UDP_PORT))
-        except OSError as exc:
-            _LOGGER.warning("UDP send failed: %s", exc)
+        # Some requests, such as setting devmode, succeed with an empty body
+        if data is None:
+            return {}
+        if not isinstance(data, dict):
+            raise HolidayAPIError(f"Unexpected response from {url}")
+        return data
 
-    async def set_lights(self, colours: list[str]) -> bool:
-        if len(colours) != NUM_GLOBES:
-            raise ValueError(f"set_lights requires {NUM_GLOBES} colours, got {len(colours)}")
-        return await self._put(SETLIGHTS_PATH, {"lights": colours})
+    async def _put(self, endpoint: str, payload: dict[str, Any]) -> None:
+        data = await self._request("PUT", DEVICE_PATH + endpoint, payload)
+        if data.get("value") is False or data.get("success") is False:
+            raise HolidayAPIError(f"The Holiday rejected the {endpoint} request")
 
-    async def set_all(self, r: int, g: int, b: int) -> bool:
-        hex_colour = f"#{r:02x}{g:02x}{b:02x}"
-        return await self.set_lights([hex_colour] * NUM_GLOBES)
+    async def get_info(self) -> HolidayInfo:
+        """Return the Holiday's details, after checking that it is one."""
+        data = await self._request("GET", "/iotas")
+        name = data.get("host_name")
+        if data.get("local_device") != "moorescloud.holiday" or not name:
+            raise HolidayAPIError(f"{self._host} is not a Holiday")
+        return HolidayInfo(name=str(name), version=data.get("version"))
 
-    async def turn_off(self) -> bool:
-        return await self.set_all(0, 0, 0)
+    async def set_lights(self, frame: Sequence[RGB]) -> None:
+        """Set the colour of each globe."""
+        if len(frame) != NUM_GLOBES:
+            raise ValueError(f"Expected {NUM_GLOBES} colours, got {len(frame)}")
+        await self._put(
+            "setlights", {"lights": [f"#{r:02x}{g:02x}{b:02x}" for r, g, b in frame]}
+        )
 
-    async def gradient(
-        self,
-        begin_rgb: tuple[int, int, int],
-        end_rgb: tuple[int, int, int],
-        steps: int = 128,
-    ) -> bool:
-        payload = {"begin": list(begin_rgb), "end": list(end_rgb), "steps": steps}
-        return await self._put(GRADIENT_PATH, payload)
-
-    async def rainbow_start(self) -> bool:
-        """Start the firmware rainbow app."""
-        return await self._put(RAINBOW_PATH, {"isStart": True})
-
-    async def rainbow_stop(self) -> bool:
-        """Stop the firmware rainbow app."""
-        return await self._put(RAINBOW_PATH, {"isStart": False})
-
-    async def ping(self) -> bool:
-        try:
-            reader, writer = await asyncio.wait_for(
-                asyncio.open_connection(self._host, self._port),
-                timeout=8,
-            )
-            writer.close()
-            try:
-                await writer.wait_closed()
-            except Exception:
-                pass
-            return True
-        except (OSError, asyncio.TimeoutError) as exc:
-            _LOGGER.debug("Holiday at %s:%s not reachable: %s", self._host, self._port, exc)
-            return False
+    async def set_rainbow(self, running: bool) -> None:
+        """Start or stop the rainbow app that runs on the Holiday."""
+        await self._put("rainbow", {"isStart": running})
 
     async def get_devmode(self) -> bool:
         """Return whether developer mode (SSH) is enabled."""
-        session = await self._get_session()
-        url = self._base + "/iotas/0.1/device/moorescloud.holiday/localhost/devmode"
-        try:
-            async with session.get(url) as resp:
-                if resp.status != 200:
-                    raise HolidayAPIError(f"HTTP {resp.status} from {url}")
-                data = await resp.json(content_type=None)
-                return bool(data.get("devmode", False))
-        except aiohttp.ClientError as exc:
-            raise HolidayAPIError(f"Connection error to {url}: {exc}") from exc
+        data = await self._request("GET", DEVICE_PATH + "devmode")
+        return bool(data.get("devmode"))
 
-    async def set_devmode(self, enabled: bool) -> bool:
+    async def set_devmode(self, enabled: bool) -> None:
         """Enable or disable developer mode (SSH)."""
-        return await self._put(
-            "/iotas/0.1/device/moorescloud.holiday/localhost/devmode",
-            {"devmode": enabled},
-        )
+        await self._put("devmode", {"devmode": enabled})
+
+    async def open_stream(self) -> HolidayStream:
+        """Open a UDP connection for sending animation frames."""
+        try:
+            _, stream = await asyncio.get_running_loop().create_datagram_endpoint(
+                HolidayStream,
+                remote_addr=(self._host, UDP_PORT),
+                family=socket.AF_INET,
+            )
+        except OSError as exc:
+            raise HolidayAPIError(
+                f"Could not open a UDP connection to {self._host}: {exc}"
+            ) from exc
+        return stream

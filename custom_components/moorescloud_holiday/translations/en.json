@@ -1,41 +1,88 @@
 {
   "config": {
+    "flow_title": "{name}",
     "step": {
       "user": {
-        "title": "Add MooresCloud Holiday",
-        "description": "Enter the hostname or IP address of your Holiday light strip.",
+        "description": "Enter the address of your Holiday. You can rename it once it's added.",
         "data": {
-          "host": "Hostname or IP address",
-          "port": "Port (default 80)",
-          "name": "Device name"
+          "host": "Host",
+          "port": "Port"
+        },
+        "data_description": {
+          "host": "The hostname or IP address of your Holiday, such as holiday-ab1c2d or 192.168.1.42.",
+          "port": "The port of the Holiday's web interface. This is 80 unless you changed it."
         }
       },
+      "discovery_confirm": {
+        "description": "Do you want to add the Holiday {name} at {host}?"
+      },
       "reconfigure": {
-        "title": "Reconfigure MooresCloud Holiday",
-        "description": "Update the hostname or IP address of your Holiday light strip.",
+        "description": "Update the settings of your Holiday.",
         "data": {
-          "host": "Hostname or IP address",
-          "port": "Port (default 80)"
+          "host": "Host",
+          "port": "Port",
+          "password": "SSH password"
+        },
+        "data_description": {
+          "host": "The hostname or IP address of your Holiday, such as holiday-ab1c2d or 192.168.1.42.",
+          "port": "The port of the Holiday's web interface. This is 80 unless you changed it.",
+          "password": "Only needed if you changed the password of the Holiday's holiday user. It is used by the Restart button."
         }
       }
     },
     "error": {
-      "cannot_connect": "Cannot connect to the Holiday device. Make sure it is powered on and reachable.",
-      "unknown": "An unexpected error occurred."
+      "cannot_connect": "Could not find a Holiday at this address. Check that it's powered on and connected to your network.",
+      "unknown": "An unexpected error occurred. The details are in the Home Assistant log."
     },
     "abort": {
-      "already_configured": "This Holiday device is already configured.",
-      "reconfigure_successful": "Re-configuration was successful."
+      "already_configured": "This Holiday is already configured.",
+      "already_in_progress": "This Holiday is already being set up.",
+      "cannot_connect": "Could not connect to the Holiday.",
+      "reconfigure_successful": "The settings were updated."
+    }
+  },
+  "entity": {
+    "number": {
+      "effect_speed": {
+        "name": "Effect speed"
+      }
+    },
+    "select": {
+      "team": {
+        "name": "Team colours",
+        "state": {
+          "none": "None"
+        }
+      }
+    },
+    "switch": {
+      "devmode": {
+        "name": "Developer Mode"
+      }
+    }
+  },
+  "exceptions": {
+    "command_failed": {
+      "message": "The Holiday did not accept the command: {error}"
+    },
+    "devmode_off": {
+      "message": "The Holiday can only be restarted while Developer Mode is on. It turns off each time the Holiday restarts."
+    },
+    "reboot_failed": {
+      "message": "Could not restart the Holiday over SSH. If you changed its password, reconfigure the integration to update it. {error}"
+    },
+    "update_failed": {
+      "message": "Could not reach the Holiday: {error}"
     }
   },
   "services": {
     "set_pattern": {
-      "name": "Set Pattern",
-      "description": "Set each of the 50 globes to an individual colour.",
+      "name": "Set pattern",
+      "description": "Sets each globe to its own colour.",
       "fields": {
         "lights": {
           "name": "Lights",
-          "description": "A list of up to 50 hex colour strings (e.g. '#ff0000'). Shorter lists are padded with black."
+          "description": "Up to 50 hex colours such as #ff0000, one per globe. Any globes left over are turned off."
         }
       }
     }

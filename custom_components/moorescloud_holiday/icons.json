@@ -1,0 +1,24 @@
+{
+  "entity": {
+    "number": {
+      "effect_speed": {
+        "default": "mdi:speedometer"
+      }
+    },
+    "select": {
+      "team": {
+        "default": "mdi:football-australian"
+      }
+    },
+    "switch": {
+      "devmode": {
+        "default": "mdi:console"
+      }
+    }
+  },
+  "services": {
+    "set_pattern": {
+      "service": "mdi:string-lights"
+    }
+  }
+}

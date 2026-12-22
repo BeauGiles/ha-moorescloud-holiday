@@ -1,87 +1,86 @@
-# MooresCloud Holiday – Home Assistant Integration
+# MooresCloud Holiday for Home Assistant
 
-A custom integration that lets Home Assistant control the [MooresCloud Holiday](http://www.moorescloud.com/) light strip (50 individually-addressable WS2812 RGB globes) over its built-in IoTAS REST API.
-
----
+Control a [MooresCloud Holiday](https://github.com/moorescloud/holideck), the string of 50 individually addressable RGB globes, from Home Assistant. Everything runs on your local network, so it keeps working without MooresCloud.
 
 ## Features
 
 | Feature | Notes |
 |---|---|
-| On / Off | All globes on or off |
-| RGB colour | Applied to all 50 globes simultaneously |
-| Brightness | Scales the chosen colour |
-| Effects | Rainbow, Candle, Snowfall, Shimmer, Blinky, Chase, Comet, Gradient Warm, Gradient Cool |
-| `set_pattern` service | Set each of the 50 globes to a different colour |
-| Developer Mode switch | Toggle the Holiday's SSH/developer mode |
-| Reboot button | Restart the Holiday over SSH |
-
----
+| On, off, colour and brightness | Applied to the whole string, with optional transitions |
+| 13 effects | Including Rainbow, Candle, Twinkle, Fire and Christmas, with adjustable speed |
+| Team colours | The AFL and NRL teams from the Holiday's own apps, plus the Dolphins |
+| Set pattern action | Gives each of the 50 globes its own colour |
+| Discovery | Finds a Holiday on your network, and follows it if its IP address changes |
+| Developer Mode switch | Turns the Holiday's SSH access on or off. Disabled by default |
+| Restart button | Reboots the Holiday over SSH. Disabled by default |
 
 ## Requirements
 
-- Home Assistant 2024.1 or later
-- MooresCloud Holiday on the same LAN (reachable by hostname or IP)
-- The Holiday's web interface running on port 80 (default)
-
----
+- Home Assistant 2025.10 or later
+- Home Assistant must be able to reach the Holiday on TCP port 80, and on UDP port 9988 for animated effects and transitions
+- The Restart button also uses TCP port 22
 
 ## Installation
 
 ### HACS (recommended)
 
-1. Open HACS → **Integrations** → ⋮ → *Custom repositories*
-2. Add this repo URL and select **Integration**
-3. Search for "MooresCloud Holiday" and install
+1. Open HACS → ⋮ → *Custom repositories*
+2. Add `https://github.com/BeauGiles/ha-moorescloud-holiday` with the type **Integration**
+3. Search for "MooresCloud Holiday" and download it
 4. Restart Home Assistant
 
 ### Manual
 
-1. Copy the `custom_components/moorescloud_holiday/` directory into your
-   `<config>/custom_components/` folder.
-2. Restart Home Assistant.
-
----
+1. Copy `custom_components/moorescloud_holiday/` into your `<config>/custom_components/` folder
+2. Restart Home Assistant
 
 ## Configuration
 
-1. Go to **Settings → Devices & Services → Add Integration**
-2. Search for **MooresCloud Holiday**
-3. Enter:
-   - **Hostname or IP** – e.g. `holiday-ab1c2d` or `192.168.1.42`
-   - **Port** – leave as `80` unless you've changed it
-   - **Name** – friendly name shown in HA
+A Holiday on the same network should appear under **Settings → Devices & services** as discovered. Select **Add** to set it up.
 
-The integration will ping the device; if it can't connect it will show an error.
+If it doesn't appear, select **Add integration**, search for **MooresCloud Holiday** and enter:
 
----
+- **Host**: the hostname or IP address, such as `holiday-ab1c2d` or `192.168.1.42`
+- **Port**: `80`, unless you changed it
+
+To change the address later, open the integration's ⋮ menu and select **Reconfigure**.
+
+### Names
+
+A new Holiday gets the name shown at the bottom of its own web page, such as `holiday-ab1c2d`. Its entities are named after it:
+
+| Entity | Example |
+|---|---|
+| Light | `light.holiday_ab1c2d` |
+| Team colours | `select.holiday_ab1c2d_team_colours` |
+| Effect speed | `number.holiday_ab1c2d_effect_speed` |
+| Developer Mode | `switch.holiday_ab1c2d_developer_mode` |
+| Restart | `button.holiday_ab1c2d_restart` |
+
+You can rename the device in Home Assistant at any time. The examples below use `light.holiday`.
 
 ## Usage
 
-### Standard light controls
-
-The Holiday appears as a standard HA light entity. You can:
+### Light
 
 ```yaml
-# Turn on to a solid red at 50% brightness
-service: light.turn_on
+# Fade to red at 50% brightness over 3 seconds
+action: light.turn_on
 target:
   entity_id: light.holiday
 data:
   rgb_color: [255, 0, 0]
-  brightness: 128
+  brightness_pct: 50
+  transition: 3
 ```
 
 ```yaml
-# Activate the Rainbow effect
-service: light.turn_on
+action: light.turn_on
 target:
   entity_id: light.holiday
 data:
   effect: Rainbow
 ```
-
-Available effects:
 
 | Effect | What it does | Uses your colour |
 |---|---|---|
@@ -92,79 +91,107 @@ Available effects:
 | `Blinky` | Random dim colours on every globe | No |
 | `Chase` | Red, green, blue and white move along the string | No |
 | `Comet` | A fading gap travels along your colour | Yes |
+| `Twinkle` | Globes light up at random, then fade to a dim glow | Yes |
+| `Fire` | Flames flare up and die down along the string | No |
+| `Colour Wave` | A soft rainbow glides along the string | No |
+| `Christmas` | Red, green and warm white globes slowly change places | No |
 | `Gradient Warm` | Still orange to yellow gradient | No |
 | `Gradient Cool` | Still blue to cyan gradient | No |
 
-Effects that use your colour also follow the brightness setting.
+- Every effect except `Rainbow` follows the brightness setting.
+- Choosing a colour ends an effect that doesn't use it. To end any effect, choose the effect `off`.
+- **Effect speed** changes the animated effects from 25% to 200% of their normal speed. It doesn't affect `Rainbow`, which runs on the Holiday itself.
+- Transitions apply to colours, patterns, gradients and turning off, but not to animated effects.
 
-The integration also exposes a **Developer Mode** switch for the device. This
-controls the Holiday's SSH/developer mode and should normally remain off.
-
-The **Reboot** button restarts the Holiday over SSH, so turn on Developer Mode first.
-If Home Assistant can't connect or log in, the reason is in its log.
-
-### set_pattern service
-
-Set every globe individually with the `moorescloud_holiday.set_pattern` service:
+### Set pattern
 
 ```yaml
-service: moorescloud_holiday.set_pattern
+action: moorescloud_holiday.set_pattern
 target:
   entity_id: light.holiday
 data:
   lights:
-    - "#ff0000"   # globe 1 – red
-    - "#00ff00"   # globe 2 – green
-    - "#0000ff"   # globe 3 – blue
-    # ... up to 50 entries; shorter lists are padded with black
+    - "#ff0000" # Globe 1: red
+    - "#00ff00" # Globe 2: green
+    - "#0000ff" # Globe 3: blue
 ```
 
-### Automation example – turn on at sunset
+Give up to 50 hex colours. Any globes left over are turned off. The colours are shown exactly as given, and you can dim the pattern afterwards with the light's brightness.
+
+There are more examples in [examples/automations.yaml](examples/automations.yaml).
+
+### Team colours
 
 ```yaml
-automation:
-  trigger:
-    platform: sun
-    event: sunset
-  action:
-    service: light.turn_on
-    target:
-      entity_id: light.holiday
-    data:
-      effect: Gradient Warm
-      brightness: 200
+action: select.select_option
+target:
+  entity_id: select.holiday_team_colours
+data:
+  option: "AFL: Sydney Swans"
 ```
 
----
+Choosing a team turns the light on. You can dim it with the light's brightness. To go back to a single colour, choose **None** or pick a colour or effect on the light.
 
-## API notes
+### Developer Mode and Restart
 
-The integration uses the Holiday's **IoTAS REST API** (not the UDP Secret API):
+Both entities are disabled by default. To use them, enable them from the device's page.
 
-| Endpoint | Method | Purpose |
-|---|---|---|
-| `/iotas/0.1/device/moorescloud.holiday/localhost/setlights` | PUT | Set each globe individually |
-| `/iotas/0.1/device/moorescloud.holiday/localhost/gradient` | PUT | Fade across the string |
+Developer Mode allows SSH logins to the Holiday with a password that is publicly known, so leave it off when you don't need it. The Holiday turns it off by itself each time it restarts.
 
-The Holiday must be on the same network as Home Assistant and accessible via HTTP on port 80.
+The Restart button only works while Developer Mode is on. If you changed the password of the Holiday's `holiday` user, which is a good idea, open the integration's ⋮ menu, select **Reconfigure** and enter it there.
 
----
+## How it works
+
+The integration uses both of the Holiday's local interfaces:
+
+| Interface | Used for |
+|---|---|
+| IoTAS REST API (HTTP, port 80) | Colours, patterns, gradients, the rainbow and Developer Mode. The Holiday confirms each request |
+| [Secret API](https://github.com/moorescloud/secretapi) (UDP, port 9988) | Animated effects and transitions. It is much faster, but the Holiday does not confirm anything |
+
+It checks once a minute that the Holiday is reachable, and reads Developer Mode every 10 minutes.
+
+## Looking after an old Holiday
+
+MooresCloud has closed, but some of the people who made and used the Holiday have shared what they know:
+
+- **Clear the logs now and then.** If you use the Holiday a lot, [its owners recommend](https://github.com/cheshrkat/moorescloud-holiday#readme) logging in over SSH occasionally and clearing `/var/log`.
+- **The Wi-Fi adapter is the part most likely to fail.** The Holiday's hardware engineer has a [guide to replacing it](https://kean.com.au/oshw/Holiday/wifi.html). Read its warning about static electricity first, because a discharge can ruin the whole string.
+
+## Updating the Holiday
+
+Don't use **Perform update** on the Holiday's web page. It upgrades the whole Linux system, and [one of its makers warns](https://kean.com.au/oshw/Holiday/linux.html) that newer packages severely break it. "No updates at this time" on that page can also mean that the check failed. This integration doesn't offer updates for that reason.
+
+## Known limitations
+
+- The Holiday can run more than one rainbow at a time, but its API only stops the last one that was started. If the lights flicker between a rainbow and your colour, a rainbow was started with the Holiday's own button, or started twice. Press the button until it shows the rainbow, then press it once more, which stops all of them. Restarting the Holiday works too.
+- The Holiday can't report what its globes show. Changes made from its web page or another app don't appear in Home Assistant.
+- If the Holiday loses power, it doesn't go back to the last colour by itself. Turn the light on again to resend it.
+- Animated effects run in Home Assistant, so they freeze while it restarts and then carry on.
+- The Holiday's API has no serial number. Home Assistant recognises it by its MAC address once it has seen the Holiday join the network, and by its hostname until then. If you rename the Holiday before that, it may be discovered as a new device.
 
 ## Troubleshooting
 
-**"Cannot connect" during setup**
-- Ping the Holiday from your HA host: `ping yourholidayname`
-- Check the Holiday is powered on and connected to Wi-Fi
-- Try using the IP address instead of the hostname
+**It can't be found during setup**
+- Open the Holiday's web page. It can take over 30 seconds to load, which is normal and doesn't affect Home Assistant
+- Try the IP address instead of the hostname
 
-**Lights don't respond after setup**
-- Check `Settings → System → Logs` for errors from `moorescloud_holiday`
-- Ensure nothing else is sending conflicting commands to the Holiday
+**Colours work, but animated effects don't**
+- Check that your firewall allows UDP port 9988 from Home Assistant to the Holiday, especially if they are on different VLANs
 
-**Effects look wrong / stuttery**
-- The gradient endpoints on the Holiday do not cancel previous gradients. Use solid-colour `set_lights` calls (what the `Rainbow` / `Candle` effects do) for instant updates.
+**It keeps going offline**
+- Move the controller closer to your Wi-Fi access point, and away from metal objects
+- If that doesn't help, the Wi-Fi adapter may be failing. See [Looking after an old Holiday](#looking-after-an-old-holiday)
 
----
+**Something else**
+- Look for `moorescloud_holiday` in **Settings → System → Logs**
+- [Open an issue](https://github.com/BeauGiles/ha-moorescloud-holiday/issues), and attach the diagnostics from the integration's ⋮ menu
+
+## Removal
+
+1. Go to **Settings → Devices & services → MooresCloud Holiday**
+2. Open the ⋮ menu and select **Delete**
+3. Remove it from HACS, or delete the `moorescloud_holiday` folder, then restart Home Assistant
 
 ## Licence
 

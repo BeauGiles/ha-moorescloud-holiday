@@ -1,12 +1,30 @@
 {
   "domain": "moorescloud_holiday",
   "name": "MooresCloud Holiday",
-  "codeowners": [],
+  "codeowners": [
+    "@BeauGiles"
+  ],
   "config_flow": true,
-  "dependencies": [],
-  "documentation": "https://github.com/moorescloud/iotas",
+  "dhcp": [
+    {
+      "registered_devices": true
+    },
+    {
+      "hostname": "holiday-*"
+    }
+  ],
+  "documentation": "https://github.com/BeauGiles/ha-moorescloud-holiday",
+  "integration_type": "device",
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/BeauGiles/ha-moorescloud-holiday/issues",
-  "requirements": ["asyncssh>=2.21.0"],
-  "version": "1.0.0"
+  "loggers": [
+    "asyncssh"
+  ],
+  "requirements": [
+    "asyncssh>=2.21.0"
+  ],
+  "version": "1.1.0",
+  "zeroconf": [
+    "_iotas._tcp.local."
+  ]
 }

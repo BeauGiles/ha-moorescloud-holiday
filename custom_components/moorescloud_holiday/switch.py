@@ -1,76 +1,57 @@
-"""Switch platform for the MooresCloud Holiday integration (developer mode toggle)."""
+"""Switch platform for the MooresCloud Holiday integration."""
+
 from __future__ import annotations
 
-import logging
+from dataclasses import replace
 from typing import Any
 
 from homeassistant.components.switch import SwitchEntity
-from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import CONF_HOST, CONF_NAME
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.device_registry import DeviceInfo
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from . import DOMAIN
-from .coordinator import HolidayCoordinator
-from .holiday_api import HolidayAPIError
+from .coordinator import HolidayConfigEntry, HolidayCoordinator
+from .entity import HolidayEntity
 
-_LOGGER = logging.getLogger(__name__)
+PARALLEL_UPDATES = 1
 
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    entry: ConfigEntry,
-    async_add_entities: AddEntitiesCallback,
+    entry: HolidayConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    coordinator: HolidayCoordinator = hass.data[DOMAIN][entry.entry_id]["coordinator"]
-    host = entry.data[CONF_HOST]
-    name = entry.data.get(CONF_NAME, "Holiday")
-    async_add_entities([HolidayDevModeSwitch(coordinator, entry.entry_id, name, host)])
+    """Set up the switch."""
+    async_add_entities([HolidayDevModeSwitch(entry.runtime_data)])
 
 
-class HolidayDevModeSwitch(CoordinatorEntity[HolidayCoordinator], SwitchEntity):
-    """Toggle SSH / developer mode on the Holiday."""
+class HolidayDevModeSwitch(HolidayEntity, SwitchEntity):
+    """Controls developer mode, which allows SSH logins."""
 
-    _attr_has_entity_name = True
-    _attr_name = "Developer Mode"
-    _attr_icon = "mdi:console"
+    _attr_translation_key = "devmode"
+    _attr_entity_category = EntityCategory.CONFIG
+    # Developer mode opens SSH with a well-known password, so make this opt-in
+    _attr_entity_registry_enabled_default = False
 
-    def __init__(
-        self,
-        coordinator: HolidayCoordinator,
-        entry_id: str,
-        device_name: str,
-        host: str,
-    ) -> None:
-        super().__init__(coordinator)
-        self._attr_unique_id = f"{DOMAIN}_{entry_id}_devmode"
-        self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, entry_id)},
-            name=device_name,
-            manufacturer="MooresCloud",
-            model="Holiday",
-            configuration_url=f"http://{host}/",
-        )
+    def __init__(self, coordinator: HolidayCoordinator) -> None:
+        """Initialise the switch."""
+        super().__init__(coordinator, "devmode")
 
     @property
-    def is_on(self) -> bool | None:
-        if self.coordinator.data is None:
-            return None
-        return self.coordinator.data.get("devmode", False)
+    def is_on(self) -> bool:
+        """Return whether developer mode is on."""
+        return self.coordinator.data.devmode
 
     async def async_turn_on(self, **kwargs: Any) -> None:
-        await self._set_devmode(True)
+        """Turn on developer mode."""
+        await self._async_set(True)
 
     async def async_turn_off(self, **kwargs: Any) -> None:
-        await self._set_devmode(False)
+        """Turn off developer mode."""
+        await self._async_set(False)
 
-    async def _set_devmode(self, enabled: bool) -> None:
-        try:
-            await self.coordinator.api.set_devmode(enabled)
-            # Update cache optimistically so the UI reflects the change immediately
-            self.coordinator.data["devmode"] = enabled
-            self.async_write_ha_state()
-        except HolidayAPIError as exc:
-            _LOGGER.error("Failed to set devmode on Holiday: %s", exc)
+    async def _async_set(self, enabled: bool) -> None:
+        await self._async_send(self.coordinator.api.set_devmode(enabled))
+        self.coordinator.async_set_updated_data(
+            replace(self.coordinator.data, devmode=enabled)
+        )

@@ -1,0 +1,8 @@
+asyncssh>=2.21.0
+pytest-homeassistant-custom-component==0.13.375
+pytest-xdist
+ruff
+# Not pinned by Home Assistant's package, and newer versions break its test fixtures.
+# Update these from package_constraints.txt when updating the version above.
+bluetooth-adapters==2.4.0
+habluetooth==7.1.2
