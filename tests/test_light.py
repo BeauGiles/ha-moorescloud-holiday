@@ -5,6 +5,9 @@ from collections.abc import Callable
 from itertools import islice
 
 import pytest
+from pytest_homeassistant_custom_component.common import (
+    mock_restore_cache_with_extra_data,
+)
 import voluptuous as vol
 
 from custom_components.moorescloud_holiday.const import DOMAIN
@@ -16,7 +19,7 @@ from custom_components.moorescloud_holiday.effects import (
     solid,
 )
 from custom_components.moorescloud_holiday.teams import TEAMS
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, State
 from homeassistant.exceptions import HomeAssistantError
 
 LIGHT = "light.holiday"
@@ -304,3 +307,60 @@ async def test_rainbow_twice(hass: HomeAssistant, holiday, setup) -> None:
     assert holiday.rainbow is False
     assert holiday.lights == ["#000000"] * 50
     assert holiday.lost_rainbows == 0
+
+
+async def reconnect(holiday, setup) -> None:
+    """Restart the Holiday, which leaves its globes dark."""
+    holiday.offline = True
+    await setup.runtime_data.async_refresh()
+    holiday.offline = False
+    holiday.lights = []
+    holiday.rainbow = False
+    holiday.requests.clear()
+    await setup.runtime_data.async_refresh()
+
+
+async def test_resend(hass: HomeAssistant, holiday, setup) -> None:
+    """Test showing the same again after the Holiday lost power."""
+    await call(hass, "turn_on", rgb_color=[1, 2, 3])
+    await reconnect(holiday, setup)
+    await wait_for(lambda: holiday.lights == ["#010203"] * 50)
+
+    await call(hass, "turn_on", effect="Rainbow")
+    await reconnect(holiday, setup)
+    await wait_for(lambda: holiday.rainbow)
+
+    # Whatever the Holiday's button started is left alone
+    await call(hass, "turn_off")
+    await reconnect(holiday, setup)
+    await asyncio.sleep(0.1)
+    assert holiday.requests == ["GET /iotas", "GET devmode"]
+
+
+async def test_resend_fails(hass: HomeAssistant, holiday, setup) -> None:
+    """Test that a Holiday which isn't ready yet is not an error."""
+    await call(hass, "turn_on", rgb_color=[1, 2, 3])
+    holiday.reject = True
+    await reconnect(holiday, setup)
+    await wait_for(lambda: "PUT setlights" in holiday.requests)
+    assert hass.states.get(LIGHT).state == "on"
+
+
+async def test_rainbow_brightness(hass: HomeAssistant, holiday, setup) -> None:
+    """Test that the brightness doesn't restart the rainbow, but is remembered."""
+    await call(hass, "turn_on", effect="Rainbow")
+    holiday.requests.clear()
+    await call(hass, "turn_on", brightness=51)
+    assert holiday.requests == []
+    assert hass.states.get(LIGHT).attributes["brightness"] == 51
+    await call(hass, "turn_on", rgb_color=[255, 0, 0])
+    assert holiday.lights == ["#0f0000"] * 50
+
+
+async def test_invalid_stored_state(hass: HomeAssistant, holiday, entry) -> None:
+    """Test ignoring a stored state that can't be read."""
+    mock_restore_cache_with_extra_data(hass, [(State(LIGHT, "on"), {"is_on": True})])
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get(LIGHT).state == "off"
+    await hass.config_entries.async_unload(entry.entry_id)

@@ -56,7 +56,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: HolidayConfigEntry) -> 
 def _migrate_unique_id(
     hass: HomeAssistant, entry: HolidayConfigEntry, unique_id: str
 ) -> None:
-    """Replace the "host:port" unique ID that versions before 1.1.0 used.
+    """Replace the "host:port" unique ID that versions before the first release used.
 
     This needs the Holiday to be online, so it can't be done in async_migrate_entry.
     """

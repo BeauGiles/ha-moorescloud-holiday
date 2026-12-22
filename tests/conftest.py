@@ -78,6 +78,13 @@ class FakeHoliday(asyncio.DatagramProtocol):
 
 
 @pytest.fixture(autouse=True)
+async def _finish_background_work(hass: HomeAssistant):
+    """Let a scheduled reload finish before Home Assistant is stopped."""
+    yield
+    await hass.async_block_till_done()
+
+
+@pytest.fixture(autouse=True)
 def _enable_custom_integrations(enable_custom_integrations: None) -> None:
     """Let Home Assistant load the integration."""
 
@@ -107,7 +114,7 @@ async def holiday(socket_enabled: None):
 
 @pytest.fixture
 def entry(hass: HomeAssistant, holiday: FakeHoliday) -> MockConfigEntry:
-    """Return an entry for the fake Holiday, as made by version 1.0.0."""
+    """Return an entry for the fake Holiday, as made before the first release."""
     entry = MockConfigEntry(
         domain=DOMAIN,
         title="Holiday",

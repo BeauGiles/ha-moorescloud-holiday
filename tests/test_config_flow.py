@@ -100,7 +100,7 @@ async def test_discovery_updates_address(hass: HomeAssistant, holiday) -> None:
 
 
 async def test_discovery_of_old_entry(hass: HomeAssistant, holiday) -> None:
-    """Test that an entry from 1.0.0 that is still offline isn't duplicated."""
+    """Test that an entry from before the first release that is still offline isn't duplicated."""
     MockConfigEntry(
         domain=DOMAIN,
         unique_id=f"{HOSTNAME}.local:80",
@@ -184,7 +184,7 @@ async def test_dhcp_new(hass: HomeAssistant, holiday, default_port) -> None:
 
 
 async def test_dhcp_adds_mac(hass: HomeAssistant, holiday, entry, default_port) -> None:
-    """Test learning the MAC address of an entry from 1.0.0."""
+    """Test learning the MAC address of an entry from before the first release."""
     assert (await dhcp(hass))["reason"] == "already_configured"
     assert entry.data[CONF_MAC] == MAC
     assert entry.data["name"] == "Holiday"

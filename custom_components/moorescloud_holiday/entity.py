@@ -31,7 +31,7 @@ class HolidayEntity(CoordinatorEntity[HolidayCoordinator]):
         port = entry.data.get(CONF_PORT, DEFAULT_PORT)
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, entry.entry_id)},
-            # Entries made before 1.1.0 have a name chosen during setup
+            # Entries from before the first release have a name chosen during setup
             name=entry.data.get(CONF_NAME) or entry.title,
             manufacturer="MooresCloud",
             model="Holiday",

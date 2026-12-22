@@ -22,7 +22,7 @@ from homeassistant.helpers.restore_state import RestoreEntity
 from .coordinator import HolidayConfigEntry
 from .effects import ANIMATIONS, BLACK, EFFECTS, solid
 from .entity import HolidayPlayerEntity
-from .holiday_api import NUM_GLOBES, RGB
+from .holiday_api import NUM_GLOBES, RGB, HolidayAPIError
 from .player import LightState
 
 _LOGGER = logging.getLogger(__name__)
@@ -88,11 +88,19 @@ class HolidayLight(HolidayPlayerEntity, LightEntity, RestoreEntity):
 
     @callback
     def _handle_coordinator_update(self) -> None:
-        """Reopen the connection for an animation once the Holiday is back."""
+        """Show the same again once the Holiday is back, as it may have restarted."""
         if self.available and not self._was_available:
-            self.player.resume()
+            self.coordinator.config_entry.async_create_background_task(
+                self.hass, self._async_resend(), "Holiday resend"
+            )
         self._was_available = self.available
         super()._handle_coordinator_update()
+
+    async def _async_resend(self) -> None:
+        try:
+            await self.player.async_resend()
+        except HolidayAPIError as exc:
+            _LOGGER.debug("Could not show the same again: %s", exc)
 
     async def async_turn_on(self, **kwargs: Any) -> None:
         """Turn on the light, or change what it shows."""

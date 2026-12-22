@@ -154,7 +154,7 @@ class HolidayConfigFlow(ConfigFlow, domain=DOMAIN):
         for entry in entries:
             if entry.unique_id == info.unique_id:
                 return entry
-        # An entry from before 1.1.0 that hasn't been given its new unique ID yet
+        # An entry from before the first release that hasn't been given its new unique ID yet
         for entry in entries:
             host = entry.data[CONF_HOST].lower().rstrip(".").removesuffix(".local")
             if ":" in (entry.unique_id or "") and host in (self._host, info.unique_id):

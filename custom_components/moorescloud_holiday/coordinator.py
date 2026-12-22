@@ -46,6 +46,8 @@ class HolidayCoordinator(DataUpdateCoordinator[HolidayData]):
             config_entry=entry,
             name=entry.title,
             update_interval=UPDATE_INTERVAL,
+            # Usually nothing changed, so don't write every state again
+            always_update=False,
         )
         self.api = api
         self.player = HolidayPlayer(
