@@ -1,10 +1,16 @@
 {
   "domain": "moorescloud_holiday",
   "name": "MooresCloud Holiday",
+  "categories": [
+    "lighting.led_strips_controllers"
+  ],
   "codeowners": [
     "@BeauGiles"
   ],
   "config_flow": true,
+  "connectivity": [
+    "network"
+  ],
   "dhcp": [
     {
       "registered_devices": true
