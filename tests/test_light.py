@@ -5,12 +5,21 @@ from collections.abc import Callable
 from itertools import islice
 
 import pytest
+from pytest_homeassistant_custom_component.common import (
+    mock_restore_cache_with_extra_data,
+)
 import voluptuous as vol
 
 from custom_components.moorescloud_holiday.const import DOMAIN
-from custom_components.moorescloud_holiday.effects import ANIMATIONS, STILLS
+from custom_components.moorescloud_holiday.effects import (
+    ANIMATIONS,
+    STILLS,
+    blend,
+    scale,
+    solid,
+)
 from custom_components.moorescloud_holiday.teams import TEAMS
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, State
 from homeassistant.exceptions import HomeAssistantError
 
 LIGHT = "light.holiday"
@@ -43,7 +52,7 @@ async def assert_no_more_frames(holiday) -> None:
 async def test_colour(hass: HomeAssistant, holiday, setup) -> None:
     """Test a colour with a brightness, and turning off."""
     await call(hass, "turn_on", rgb_color=[255, 100, 0], brightness=128)
-    assert holiday.lights == ["#803200"] * 50
+    assert holiday.lights == ["#441b00"] * 50
     assert hass.states.get(LIGHT).attributes["effect"] == "off"
     await call(hass, "turn_off")
     assert holiday.lights == ["#000000"] * 50
@@ -92,6 +101,32 @@ def test_effects_scale() -> None:
                 assert all(0 <= channel <= 255 for globe in frame for channel in globe)
 
 
+def test_dimming() -> None:
+    """Test that dimming is gradual, never goes dark and keeps the colour."""
+    levels = [scale([(255, 100, 0)], brightness)[0] for brightness in range(1, 256)]
+    assert levels == sorted(levels)
+    assert levels[-1] == (255, 100, 0)
+    assert all(red > green > blue == 0 for red, green, blue in levels)
+
+
+def test_fade_colours() -> None:
+    """Test that fades end where they should, and don't dip between colours."""
+    red, green, black = solid((255, 0, 0)), solid((0, 255, 0)), solid((0, 0, 0))
+    for begin, end in ((red, green), (black, red), (red, black), (black, black)):
+        assert blend(begin, end, 0) == begin
+        assert blend(begin, end, 1) == end
+    assert blend(red, green, 0.5)[0] == (127, 127, 0)
+    assert blend(red, black, 0.5)[0] == (64, 0, 0)
+
+
+@pytest.mark.parametrize("effect", list(ANIMATIONS))
+async def test_dimmed_animation(hass: HomeAssistant, holiday, setup, effect) -> None:
+    """Test that no effect is brighter than the light's brightness allows."""
+    await call(hass, "turn_on", effect=effect, brightness=51)
+    await wait_for(lambda: len(holiday.frames) >= 4)
+    assert max(max(frame[10:]) for frame in holiday.frames) <= 15
+
+
 async def test_pattern(hass: HomeAssistant, holiday, setup) -> None:
     """Test a pattern, and that changing the brightness keeps it."""
     await call(hass, "turn_on", brightness=10)
@@ -99,10 +134,10 @@ async def test_pattern(hass: HomeAssistant, holiday, setup) -> None:
     assert holiday.lights == ["#ff0000", "#00ff00"] + ["#000000"] * 48
     assert hass.states.get(LIGHT).attributes["brightness"] == 255
     await call(hass, "turn_on", brightness=51)
-    assert holiday.lights[:3] == ["#330000", "#003300", "#000000"]
+    assert holiday.lights[:3] == ["#0f0000", "#000f00", "#000000"]
     await call(hass, "turn_off")
     await call(hass, "turn_on")
-    assert holiday.lights[:3] == ["#330000", "#003300", "#000000"]
+    assert holiday.lights[:3] == ["#0f0000", "#000f00", "#000000"]
 
 
 @pytest.mark.parametrize("lights", [[], ["red"], ["#ff00"], [1], ["#ffffff"] * 51])
@@ -180,7 +215,7 @@ async def test_restore_pattern(hass: HomeAssistant, holiday, setup) -> None:
     await call(hass, "set_pattern", DOMAIN, lights=["#ff0000"])
     await hass.config_entries.async_reload(setup.entry_id)
     await call(hass, "turn_on", brightness=51)
-    assert holiday.lights[:2] == ["#330000", "#000000"]
+    assert holiday.lights[:2] == ["#0f0000", "#000000"]
 
 
 async def choose_team(hass: HomeAssistant, option: str) -> None:
@@ -202,11 +237,11 @@ async def test_team(hass: HomeAssistant, holiday, setup) -> None:
 
     # Dimming and turning off keep the team
     await call(hass, "turn_on", brightness=51)
-    assert holiday.lights[0] == "#332900"
+    assert holiday.lights[0] == "#0f0c00"
     await call(hass, "turn_off")
     await hass.config_entries.async_reload(setup.entry_id)
     await call(hass, "turn_on")
-    assert holiday.lights[0] == "#332900"
+    assert holiday.lights[0] == "#0f0c00"
 
     await call(hass, "turn_on", brightness=255)
     await choose_team(hass, "none")
@@ -272,3 +307,60 @@ async def test_rainbow_twice(hass: HomeAssistant, holiday, setup) -> None:
     assert holiday.rainbow is False
     assert holiday.lights == ["#000000"] * 50
     assert holiday.lost_rainbows == 0
+
+
+async def reconnect(holiday, setup) -> None:
+    """Restart the Holiday, which leaves its globes dark."""
+    holiday.offline = True
+    await setup.runtime_data.async_refresh()
+    holiday.offline = False
+    holiday.lights = []
+    holiday.rainbow = False
+    holiday.requests.clear()
+    await setup.runtime_data.async_refresh()
+
+
+async def test_resend(hass: HomeAssistant, holiday, setup) -> None:
+    """Test showing the same again after the Holiday lost power."""
+    await call(hass, "turn_on", rgb_color=[1, 2, 3])
+    await reconnect(holiday, setup)
+    await wait_for(lambda: holiday.lights == ["#010203"] * 50)
+
+    await call(hass, "turn_on", effect="Rainbow")
+    await reconnect(holiday, setup)
+    await wait_for(lambda: holiday.rainbow)
+
+    # Whatever the Holiday's button started is left alone
+    await call(hass, "turn_off")
+    await reconnect(holiday, setup)
+    await asyncio.sleep(0.1)
+    assert holiday.requests == ["GET /iotas", "GET devmode"]
+
+
+async def test_resend_fails(hass: HomeAssistant, holiday, setup) -> None:
+    """Test that a Holiday which isn't ready yet is not an error."""
+    await call(hass, "turn_on", rgb_color=[1, 2, 3])
+    holiday.reject = True
+    await reconnect(holiday, setup)
+    await wait_for(lambda: "PUT setlights" in holiday.requests)
+    assert hass.states.get(LIGHT).state == "on"
+
+
+async def test_rainbow_brightness(hass: HomeAssistant, holiday, setup) -> None:
+    """Test that the brightness doesn't restart the rainbow, but is remembered."""
+    await call(hass, "turn_on", effect="Rainbow")
+    holiday.requests.clear()
+    await call(hass, "turn_on", brightness=51)
+    assert holiday.requests == []
+    assert hass.states.get(LIGHT).attributes["brightness"] == 51
+    await call(hass, "turn_on", rgb_color=[255, 0, 0])
+    assert holiday.lights == ["#0f0000"] * 50
+
+
+async def test_invalid_stored_state(hass: HomeAssistant, holiday, entry) -> None:
+    """Test ignoring a stored state that can't be read."""
+    mock_restore_cache_with_extra_data(hass, [(State(LIGHT, "on"), {"is_on": True})])
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get(LIGHT).state == "off"
+    await hass.config_entries.async_unload(entry.entry_id)

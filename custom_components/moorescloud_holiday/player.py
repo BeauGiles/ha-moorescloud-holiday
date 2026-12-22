@@ -141,6 +141,14 @@ class HolidayPlayer:
         """Change what is shown. If the Holiday refuses, the state is kept."""
         async with self._lock:
             state = replace(self.state, **changes)
+            if (
+                self._shows_rainbow(state)
+                and self._shows_rainbow(self.state)
+                and state.brightness != self.state.brightness
+            ):
+                # The rainbow has no brightness, so don't restart it for that
+                self._set_state(state)
+                return
             await self.async_stop()
             try:
                 await self._async_apply(state, transition)
@@ -151,10 +159,21 @@ class HolidayPlayer:
             self._set_state(replace(state, speed=self.state.speed))
             self.resume()
 
+    @staticmethod
+    def _shows_rainbow(state: LightState) -> bool:
+        return state.is_on and state.effect == EFFECT_RAINBOW
+
+    async def async_resend(self) -> None:
+        """Show the current state again, as the Holiday forgets it when it restarts.
+
+        If the light is off, leave alone whatever the Holiday's own button started.
+        """
+        if self.state.is_on:
+            await self.async_update()
+
     async def _async_apply(self, state: LightState, transition: float | None) -> None:
-        rainbow_is_on = self.state.is_on and self.state.effect == EFFECT_RAINBOW
-        rainbow_wanted = state.is_on and state.effect == EFFECT_RAINBOW
-        if rainbow_wanted:
+        rainbow_is_on = self._shows_rainbow(self.state)
+        if self._shows_rainbow(state):
             # The Holiday only keeps track of the last rainbow it started. A second
             # one would leave the first running, with no way to stop it over HTTP.
             await self._async_stop_rainbow()
@@ -208,7 +227,6 @@ class HolidayPlayer:
     async def _async_animate(self, state: LightState) -> None:
         """Send an animation until cancelled."""
         animation = ANIMATIONS[state.effect]
-        colour = scale([state.colour], state.brightness)[0]
         while True:
             try:
                 stream = await self._api.open_stream()
@@ -217,9 +235,8 @@ class HolidayPlayer:
                 await asyncio.sleep(STREAM_RETRY_SECONDS)
                 continue
             try:
-                for frame in animation.frames(colour):
-                    if not animation.uses_colour:
-                        frame = scale(frame, state.brightness)
+                for colours in animation.frames(state.colour):
+                    frame = scale(colours, state.brightness)
                     stream.send(frame)
                     self._frame = frame
                     await asyncio.sleep(100 / (animation.fps * self.state.speed))

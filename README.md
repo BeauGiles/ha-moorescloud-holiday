@@ -99,6 +99,7 @@ data:
 | `Gradient Cool` | Still blue to cyan gradient | No |
 
 - Every effect except `Rainbow` follows the brightness setting.
+- Brightness and transitions follow what your eyes see, so 50% looks about half as bright as 100%.
 - Choosing a colour ends an effect that doesn't use it. To end any effect, choose the effect `off`.
 - **Effect speed** changes the animated effects from 25% to 200% of their normal speed. It doesn't affect `Rainbow`, which runs on the Holiday itself.
 - Transitions apply to colours, patterns, gradients and turning off, but not to animated effects.
@@ -166,7 +167,7 @@ Don't use **Perform update** on the Holiday's web page. It upgrades the whole Li
 
 - The Holiday can run more than one rainbow at a time, but its API only stops the last one that was started. If the lights flicker between a rainbow and your colour, a rainbow was started with the Holiday's own button, or started twice. Press the button until it shows the rainbow, then press it once more, which stops all of them. Restarting the Holiday works too.
 - The Holiday can't report what its globes show. Changes made from its web page or another app don't appear in Home Assistant.
-- If the Holiday loses power, it doesn't go back to the last colour by itself. Turn the light on again to resend it.
+- If the Holiday loses power or drops off the network while the light is on, Home Assistant shows the last colour or effect again once it is back, usually within a minute.
 - Animated effects run in Home Assistant, so they freeze while it restarts and then carry on.
 - The Holiday's API has no serial number. Home Assistant recognises it by its MAC address once it has seen the Holiday join the network, and by its hostname until then. If you rename the Holiday before that, it may be discovered as a new device.
 
