@@ -151,6 +151,13 @@ The integration uses both of the Holiday's local interfaces:
 
 It checks once a minute that the Holiday is reachable, and reads Developer Mode every 10 minutes.
 
+## Looking after an old Holiday
+
+MooresCloud has closed, but some of the people who made and used the Holiday have shared what they know:
+
+- **Clear the logs now and then.** If you use the Holiday a lot, [its owners recommend](https://github.com/cheshrkat/moorescloud-holiday#readme) logging in over SSH occasionally and clearing `/var/log`.
+- **The Wi-Fi adapter is the part most likely to fail.** The Holiday's hardware engineer has a [guide to replacing it](https://kean.com.au/oshw/Holiday/wifi.html). Read its warning about static electricity first, because a discharge can ruin the whole string.
+
 ## Updating the Holiday
 
 Don't use **Perform update** on the Holiday's web page. It upgrades the whole Linux system, and [one of its makers warns](https://kean.com.au/oshw/Holiday/linux.html) that newer packages severely break it. "No updates at this time" on that page can also mean that the check failed. This integration doesn't offer updates for that reason.
@@ -171,6 +178,10 @@ Don't use **Perform update** on the Holiday's web page. It upgrades the whole Li
 
 **Colours work, but animated effects don't**
 - Check that your firewall allows UDP port 9988 from Home Assistant to the Holiday, especially if they are on different VLANs
+
+**It keeps going offline**
+- Move the controller closer to your Wi-Fi access point, and away from metal objects
+- If that doesn't help, the Wi-Fi adapter may be failing. See [Looking after an old Holiday](#looking-after-an-old-holiday)
 
 **Something else**
 - Look for `moorescloud_holiday` in **Settings → System → Logs**
