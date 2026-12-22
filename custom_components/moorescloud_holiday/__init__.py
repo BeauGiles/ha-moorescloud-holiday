@@ -1,62 +1,66 @@
 """MooresCloud Holiday integration for Home Assistant."""
+
 from __future__ import annotations
 
-import logging
-
-from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, CONF_PORT, Platform
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryNotReady
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.typing import ConfigType
 
-from .coordinator import HolidayCoordinator
-from .holiday_api import HolidayAPI, HolidayAPIError
+from .const import DEFAULT_PORT, DOMAIN
+from .coordinator import HolidayConfigEntry, HolidayCoordinator
+from .holiday_api import HolidayAPI
+from .services import async_setup_services
 
-_LOGGER = logging.getLogger(__name__)
+PLATFORMS = [
+    Platform.BUTTON,
+    Platform.LIGHT,
+    Platform.NUMBER,
+    Platform.SELECT,
+    Platform.SWITCH,
+]
 
-DOMAIN = "moorescloud_holiday"
-PLATFORMS = [Platform.LIGHT, Platform.SWITCH, Platform.BUTTON]
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    """Set up MooresCloud Holiday from a config entry."""
-    host = entry.data[CONF_HOST]
-    port = entry.data.get(CONF_PORT, 80)
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Set up the integration's actions."""
+    async_setup_services(hass)
+    return True
 
-    api = HolidayAPI(host=host, port=port)
 
-    try:
-        reachable = await api.ping()
-        if not reachable:
-            await api.close()
-            raise ConfigEntryNotReady(f"Holiday at {host}:{port} did not respond")
-    except HolidayAPIError as exc:
-        await api.close()
-        raise ConfigEntryNotReady(
-            f"Could not connect to Holiday at {host}:{port}: {exc}"
-        ) from exc
-    except ConfigEntryNotReady:
-        raise
-    except Exception as exc:  # noqa: BLE001
-        await api.close()
-        _LOGGER.exception("Unexpected error setting up Holiday at %s:%s", host, port)
-        raise ConfigEntryNotReady(f"Unexpected error: {exc}") from exc
-
-    coordinator = HolidayCoordinator(hass, api)
+async def async_setup_entry(hass: HomeAssistant, entry: HolidayConfigEntry) -> bool:
+    """Set up a Holiday from a config entry."""
+    api = HolidayAPI(
+        async_get_clientsession(hass),
+        entry.data[CONF_HOST],
+        entry.data.get(CONF_PORT, DEFAULT_PORT),
+    )
+    coordinator = HolidayCoordinator(hass, entry, api)
     await coordinator.async_config_entry_first_refresh()
+    _migrate_unique_id(hass, entry, coordinator.data.info.unique_id)
 
-    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = {
-        "api": api,
-        "coordinator": coordinator,
-    }
-
+    entry.runtime_data = coordinator
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
 
 
-async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+async def async_unload_entry(hass: HomeAssistant, entry: HolidayConfigEntry) -> bool:
     """Unload a config entry."""
-    unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
-    if unload_ok:
-        data = hass.data[DOMAIN].pop(entry.entry_id)
-        await data["api"].close()
-    return unload_ok
+    if unloaded := await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
+        await entry.runtime_data.player.async_stop()
+    return unloaded
+
+
+def _migrate_unique_id(
+    hass: HomeAssistant, entry: HolidayConfigEntry, unique_id: str
+) -> None:
+    """Replace the "host:port" unique ID that versions before 1.1.0 used.
+
+    This needs the Holiday to be online, so it can't be done in async_migrate_entry.
+    """
+    if entry.unique_id and ":" not in entry.unique_id:
+        return
+    if hass.config_entries.async_entry_for_domain_unique_id(DOMAIN, unique_id) is None:
+        hass.config_entries.async_update_entry(entry, unique_id=unique_id)
